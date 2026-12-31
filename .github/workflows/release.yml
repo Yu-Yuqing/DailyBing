@@ -1,0 +1,34 @@
+name: Release DailyBing
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the portable Windows executable
+        shell: cmd
+        run: build.cmd
+      - name: Generate checksum and publish the tagged release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw "Invalid version tag" }
+          $hash = (Get-FileHash dist/DailyBing.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  DailyBing.exe" | Set-Content dist/SHA256SUMS.txt -Encoding ascii
+          $notes = "docs/releases/$tag.md"
+          if (!(Test-Path $notes)) { throw "Missing release notes for $tag" }
+          gh release create $tag dist/DailyBing.exe dist/SHA256SUMS.txt --verify-tag --title "日景 · DailyBing $tag" --notes-file $notes
